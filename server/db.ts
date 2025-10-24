@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, conversations, messages } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,97 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// دوال المحادثات والرسائل
+export async function createConversation(userId: number, title: string): Promise<number> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(conversations).values({
+    userId,
+    title,
+  });
+  
+  return result[0].insertId;
+}
+
+export async function getConversations(userId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  
+  return await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.userId, userId))
+    .orderBy(desc(conversations.updatedAt));
+}
+
+export async function getConversation(conversationId: number, userId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  
+  const result = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .limit(1);
+  
+  if (result.length === 0 || result[0].userId !== userId) return undefined;
+  return result[0];
+}
+
+export async function addMessage(
+  conversationId: number,
+  userId: number,
+  role: "user" | "assistant",
+  content: string
+): Promise<number> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(messages).values({
+    conversationId,
+    userId,
+    role,
+    content,
+  });
+  
+  return result[0].insertId;
+}
+
+export async function getMessages(conversationId: number, userId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  
+  const conv = await getConversation(conversationId, userId);
+  if (!conv) return [];
+  
+  return await db
+    .select()
+    .from(messages)
+    .where(eq(messages.conversationId, conversationId))
+    .orderBy(messages.createdAt);
+}
+
+export async function updateConversationTitle(conversationId: number, userId: number, title: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const conv = await getConversation(conversationId, userId);
+  if (!conv) throw new Error("Conversation not found or unauthorized");
+  
+  await db
+    .update(conversations)
+    .set({ title })
+    .where(eq(conversations.id, conversationId));
+}
+
+export async function deleteConversation(conversationId: number, userId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const conv = await getConversation(conversationId, userId);
+  if (!conv) throw new Error("Conversation not found or unauthorized");
+  
+  await db.delete(messages).where(eq(messages.conversationId, conversationId));
+  await db.delete(conversations).where(eq(conversations.id, conversationId));
+}
